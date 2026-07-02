@@ -1,0 +1,15 @@
+{
+  "project": "learning-ai",
+  "version": "1.0.0",
+  "author": "Katya",
+  "settings": {
+    "language": "python",
+    "debug": true,
+    "max_retries": 3
+  },
+  "features": [
+    "greeting",
+    "file_management",
+    "code_generation"
+  ]
+}

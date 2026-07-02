@@ -1,0 +1,19 @@
+version: '3.8'
+
+services:
+  app:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      - DEBUG=true
+      - LANG=ru_RU
+    volumes:
+      - ./data:/app/data
+
+  db:
+    image: postgres:15
+    environment:
+      POSTGRES_DB: testdb
+      POSTGRES_USER: katya
+      POSTGRES_PASSWORD: secret

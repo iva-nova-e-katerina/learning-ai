@@ -1,0 +1,5 @@
+signature_lines:
+  - "Let's ship it!"
+  - "What are we building today?"
+  - "Your move, captain."
+  - "Code time!"

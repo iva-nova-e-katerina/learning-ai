@@ -114,6 +114,13 @@ class TodoManager {
 val TODO = TodoManager()
 
 // =============================================================================
+// Skills Registry (loaded eagerly, content loaded on demand)
+// =============================================================================
+
+val SKILLS_DIR: File = File(WORKDIR, "skills")
+val SKILLS: SkillLoader = SkillLoader(SKILLS_DIR)
+
+// =============================================================================
 // System Prompt
 // =============================================================================
 
@@ -122,10 +129,14 @@ You are a coding agent at ${WORKDIR.absolutePath}.
 
 Loop: plan -> act with tools -> report.
 
-You can spawn subagents for complex subtasks:
+**Skills available** (invoke with Skill tool when task matches):
+${SKILLS.getDescriptions()}
+
+**Subagents available** (invoke with Task tool for focused subtasks):
 ${getAgentDescriptions()}
 
 Rules:
+- Use Skill tool IMMEDIATELY when a task matches a skill description
 - Use Task tool for subtasks that need focused exploration or implementation
 - Use TodoWrite to track multi-step work
 - Prefer tools over prose. Act, don't just explain.
@@ -256,9 +267,36 @@ Example uses:
     })
 }
 
+// NEW: Skill tool for loading domain knowledge on demand.
+fun skillToolJson(): JSONObject = JSONObject().apply {
+    put("name", "Skill")
+    put("description", """Load a skill to gain specialized knowledge for a task.
+
+Available skills:
+${SKILLS.getDescriptions()}
+
+When to use:
+- IMMEDIATELY when user task matches a skill description
+- Before attempting domain-specific work
+
+The skill content will be injected into the conversation, giving you
+detailed instructions and access to resources.""")
+    put("input_schema", JSONObject().apply {
+        put("type", "object")
+        put("properties", JSONObject().apply {
+            put("skill", JSONObject().apply {
+                put("type", "string")
+                put("description", "Name of the skill to load")
+            })
+        })
+        put("required", JSONArray(listOf("skill")))
+    })
+}
+
 fun allToolsJson(): JSONArray {
     val arr = baseToolJson()
     arr.put(taskToolJson())
+    arr.put(skillToolJson())
     return arr
 }
 
@@ -351,6 +389,17 @@ fun runTodo(items: JSONArray): String {
     } catch (e: Exception) {
         "Error: ${e.message}"
     }
+}
+
+fun runSkill(skillName: String): String {
+    val content = SKILLS.getSkillContent(skillName)
+        ?: return "Error: Unknown skill '$skillName'. Available: ${SKILLS.listSkills().joinToString(", ").ifEmpty { "none" }}"
+
+    return """<skill-loaded name="$skillName">
+$content
+</skill-loaded>
+
+Follow the instructions in the skill above to complete the user's task."""
 }
 
 // =============================================================================
@@ -482,6 +531,7 @@ fun executeTool(name: String, args: JSONObject): String {
         "edit_file" -> runEdit(args.getString("path"), args.getString("old_text"), args.getString("new_text"))
         "TodoWrite" -> runTodo(args.getJSONArray("items"))
         "Task" -> runTask(args.getString("description"), args.getString("prompt"), args.getString("agent_type"))
+        "Skill" -> runSkill(args.getString("skill"))
         else -> "Unknown tool: $name"
     }
 }
@@ -523,15 +573,21 @@ fun agentLoop(messages: JSONArray, onOutput: (String) -> Unit = { print(it) }): 
 
             if (toolName == "Task") {
                 onOutput("\n> Task: ${toolInput.optString("description", "subtask")}\n")
+            } else if (toolName == "Skill") {
+                onOutput("\n> Loading skill: ${toolInput.optString("skill", "?")}\n")
             } else {
                 onOutput("\n> $toolName\n")
             }
 
             val output = executeTool(toolName, toolInput)
 
-            if (toolName != "Task") {
-                val preview = if (output.length > 200) output.take(200) + "..." else output
-                onOutput("  $preview\n")
+            when (toolName) {
+                "Task" -> { /* no preview */ }
+                "Skill" -> onOutput("  Skill loaded (${output.length} chars)\n")
+                else -> {
+                    val preview = if (output.length > 200) output.take(200) + "..." else output
+                    onOutput("  $preview\n")
+                }
             }
 
             results.put(JSONObject().apply {
@@ -562,7 +618,8 @@ fun main() {
         System.exit(1)
     }
 
-    println("Mini Iceja Code v0 (with Subagents) - ${WORKDIR.absolutePath}")
+    println("Mini Iceja Code v0 (with Subagents and Skills) - ${WORKDIR.absolutePath}")
+    println("Skills: ${SKILLS.listSkills().joinToString(", ").ifEmpty { "none" }}")
     println("Agent types: ${AGENT_TYPES.keys.joinToString(", ")}")
     println("Type 'exit' to quit.\n")
 
